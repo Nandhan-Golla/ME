@@ -6,13 +6,14 @@ dist/
 wheels/
 *.egg-info
 .vscode
-/model-src-main/.vscode
+
 
 # Virtual environments
 .venv/
 # See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
 
 # dependencies
+/model-src-main/model-src-UI/node_modules
 /model-src-main/node_modules
 /.pnp
 .pnp.*
