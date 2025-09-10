@@ -1,0 +1,906 @@
+'use client'
+
+import { useState, useEffect, useRef } from 'react'
+import { motion, AnimatePresence } from 'framer-motion'
+import {
+  Atom, Beaker, Zap, Target, Activity, TrendingUp, BarChart3, 
+  Layers, GitBranch, Sparkles, Eye, Settings, Play, Pause,
+  RotateCw, ZoomIn, ZoomOut, Download, Share2, Maximize2,
+  ChevronLeft, ChevronRight, Filter, Search, Star, Heart,
+  Brain, Pill, FlaskConical, Microscope, Dna, Cpu, Database,
+  CheckCircle
+} from 'lucide-react'
+
+interface Molecule {
+  id: string
+  name: string
+  smiles: string
+  formula: string
+  molecularWeight: number
+  logP: number
+  hbd: number // Hydrogen bond donors
+  hba: number // Hydrogen bond acceptors
+  tpsa: number // Topological polar surface area
+  rotBonds: number
+  score: number
+  vqeEnergy: number
+  lambda: number
+  targetAffinity: number
+  selectivity: number
+  toxicity: number
+  synthesisComplexity: number
+  novelty: number
+  properties: {
+    solubility: number
+    permeability: number
+    stability: number
+    bioavailability: number
+  }
+  quantumMetrics: {
+    orbitalEnergy: number
+    electronDensity: number
+    dipolarMoment: number
+    polarizability: number
+  }
+  aiPredictions: {
+    efficacy: number
+    safety: number
+    developability: number
+    patentability: number
+  }
+}
+
+interface AdvancedMolecularVisualizationProps {
+  molecules?: Molecule[]
+  selectedMolecule?: string
+  onMoleculeSelect?: (moleculeId: string) => void
+  onTestOnTwin?: (molecule: Molecule) => void
+  isQuantumMode?: boolean
+}
+
+export default function AdvancedMolecularVisualization({
+  molecules = [],
+  selectedMolecule,
+  onMoleculeSelect,
+  onTestOnTwin,
+  isQuantumMode = false
+}: AdvancedMolecularVisualizationProps) {
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const [viewMode, setViewMode] = useState<'2d' | '3d' | 'quantum' | 'energy'>('3d')
+  const [selectedTab, setSelectedTab] = useState<'overview' | 'properties' | 'quantum' | 'ai'>('overview')
+  const [animationFrame, setAnimationFrame] = useState(0)
+  const [rotationX, setRotationX] = useState(0)
+  const [rotationY, setRotationY] = useState(0)
+  const [zoom, setZoom] = useState(1)
+  const [isAnimating, setIsAnimating] = useState(true)
+  const [filterCriteria, setFilterCriteria] = useState({
+    minScore: 0,
+    maxMW: 1000,
+    maxLogP: 5,
+    minLambda: 0
+  })
+  const [searchTerm, setSearchTerm] = useState('')
+  const [sortBy, setSortBy] = useState<'score' | 'lambda' | 'mw' | 'novelty'>('score')
+  const [showComparison, setShowComparison] = useState(false)
+  const [comparisonMolecules, setComparisonMolecules] = useState<string[]>([])
+
+  // Fallback molecules for demonstration
+  const fallbackMolecules: Molecule[] = [
+    {
+      id: 'mol1',
+      name: 'QV-Alpha-001',
+      smiles: 'CC(C)CC1=CC=C(C=C1)C(C)C(=O)O',
+      formula: 'C13H18O2',
+      molecularWeight: 206.28,
+      logP: 3.97,
+      hbd: 1,
+      hba: 2,
+      tpsa: 37.3,
+      rotBonds: 4,
+      score: 0.87,
+      vqeEnergy: -2.45,
+      lambda: 0.82,
+      targetAffinity: 0.89,
+      selectivity: 0.76,
+      toxicity: 0.23,
+      synthesisComplexity: 0.65,
+      novelty: 0.78,
+      properties: {
+        solubility: 0.72,
+        permeability: 0.85,
+        stability: 0.91,
+        bioavailability: 0.79
+      },
+      quantumMetrics: {
+        orbitalEnergy: -5.67,
+        electronDensity: 0.234,
+        dipolarMoment: 2.34,
+        polarizability: 23.4
+      },
+      aiPredictions: {
+        efficacy: 0.84,
+        safety: 0.77,
+        developability: 0.81,
+        patentability: 0.73
+      }
+    },
+    {
+      id: 'mol2',
+      name: 'QV-Beta-002',
+      smiles: 'CN1CCN(CC1)C2=C(C=C(C=C2)Cl)Cl',
+      formula: 'C11H14Cl2N2',
+      molecularWeight: 245.15,
+      logP: 2.45,
+      hbd: 0,
+      hba: 2,
+      tpsa: 6.48,
+      rotBonds: 2,
+      score: 0.79,
+      vqeEnergy: -1.89,
+      lambda: 0.75,
+      targetAffinity: 0.82,
+      selectivity: 0.68,
+      toxicity: 0.34,
+      synthesisComplexity: 0.58,
+      novelty: 0.85,
+      properties: {
+        solubility: 0.65,
+        permeability: 0.78,
+        stability: 0.88,
+        bioavailability: 0.71
+      },
+      quantumMetrics: {
+        orbitalEnergy: -5.23,
+        electronDensity: 0.198,
+        dipolarMoment: 1.87,
+        polarizability: 19.8
+      },
+      aiPredictions: {
+        efficacy: 0.76,
+        safety: 0.69,
+        developability: 0.74,
+        patentability: 0.82
+      }
+    },
+    {
+      id: 'mol3',
+      name: 'QV-Gamma-003',
+      smiles: 'CC1=CC=C(C=C1)S(=O)(=O)NC2=CC=CC=N2',
+      formula: 'C12H12N2O2S',
+      molecularWeight: 248.30,
+      logP: 1.23,
+      hbd: 1,
+      hba: 4,
+      tpsa: 68.4,
+      rotBonds: 3,
+      score: 0.91,
+      vqeEnergy: -3.12,
+      lambda: 0.88,
+      targetAffinity: 0.94,
+      selectivity: 0.83,
+      toxicity: 0.18,
+      synthesisComplexity: 0.72,
+      novelty: 0.69,
+      properties: {
+        solubility: 0.81,
+        permeability: 0.73,
+        stability: 0.86,
+        bioavailability: 0.84
+      },
+      quantumMetrics: {
+        orbitalEnergy: -6.12,
+        electronDensity: 0.267,
+        dipolarMoment: 3.45,
+        polarizability: 26.7
+      },
+      aiPredictions: {
+        efficacy: 0.91,
+        safety: 0.82,
+        developability: 0.87,
+        patentability: 0.65
+      }
+    }
+  ]
+
+  const currentMolecules = molecules.length > 0 ? molecules : fallbackMolecules
+  const selectedMol = currentMolecules.find(m => m.id === selectedMolecule) || currentMolecules[0]
+
+  useEffect(() => {
+    if (isAnimating) {
+      const interval = setInterval(() => {
+        setAnimationFrame(prev => prev + 1)
+        setRotationY(prev => prev + 0.5)
+      }, 50)
+      return () => clearInterval(interval)
+    }
+  }, [isAnimating])
+
+  const draw3DMolecule = () => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    const width = canvas.width
+    const height = canvas.height
+    const centerX = width / 2
+    const centerY = height / 2
+
+    // Clear canvas
+    const bgGradient = ctx.createLinearGradient(0, 0, width, height)
+    bgGradient.addColorStop(0, '#0f172a')
+    bgGradient.addColorStop(0.5, '#1e293b')
+    bgGradient.addColorStop(1, '#334155')
+    ctx.fillStyle = bgGradient
+    ctx.fillRect(0, 0, width, height)
+
+    if (!selectedMol) return
+
+    ctx.save()
+    ctx.translate(centerX, centerY)
+    ctx.scale(zoom, zoom)
+
+    // Draw molecular structure based on view mode
+    if (viewMode === '3d') {
+      draw3DMolecularStructure(ctx, selectedMol)
+    } else if (viewMode === 'quantum') {
+      drawQuantumOrbitals(ctx, selectedMol)
+    } else if (viewMode === 'energy') {
+      drawEnergyLandscape(ctx, selectedMol)
+    } else {
+      draw2DMolecularStructure(ctx, selectedMol)
+    }
+
+    ctx.restore()
+  }
+
+  const draw3DMolecularStructure = (ctx: CanvasRenderingContext2D, molecule: Molecule) => {
+    // Simulate 3D molecular structure
+    const atoms = generateAtomPositions(molecule)
+    const bonds = generateBonds(atoms)
+
+    // Draw bonds first
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)'
+    ctx.lineWidth = 3
+    bonds.forEach(bond => {
+      const atom1 = atoms[bond.atom1]
+      const atom2 = atoms[bond.atom2]
+      
+      // Apply 3D rotation
+      const x1 = atom1.x * Math.cos(rotationY * 0.01) - atom1.z * Math.sin(rotationY * 0.01)
+      const z1 = atom1.x * Math.sin(rotationY * 0.01) + atom1.z * Math.cos(rotationY * 0.01)
+      const y1 = atom1.y * Math.cos(rotationX * 0.01) - z1 * Math.sin(rotationX * 0.01)
+      
+      const x2 = atom2.x * Math.cos(rotationY * 0.01) - atom2.z * Math.sin(rotationY * 0.01)
+      const z2 = atom2.x * Math.sin(rotationY * 0.01) + atom2.z * Math.cos(rotationY * 0.01)
+      const y2 = atom2.y * Math.cos(rotationX * 0.01) - z2 * Math.sin(rotationX * 0.01)
+
+      ctx.beginPath()
+      ctx.moveTo(x1, y1)
+      ctx.lineTo(x2, y2)
+      ctx.stroke()
+    })
+
+    // Draw atoms
+    atoms.forEach(atom => {
+      // Apply 3D rotation
+      const x = atom.x * Math.cos(rotationY * 0.01) - atom.z * Math.sin(rotationY * 0.01)
+      const z = atom.x * Math.sin(rotationY * 0.01) + atom.z * Math.cos(rotationY * 0.01)
+      const y = atom.y * Math.cos(rotationX * 0.01) - z * Math.sin(rotationX * 0.01)
+      
+      // Size based on z-depth for 3D effect
+      const size = atom.radius * (1 + z * 0.001)
+      
+      // Color based on atom type
+      ctx.fillStyle = getAtomColor(atom.element)
+      ctx.beginPath()
+      ctx.arc(x, y, size, 0, 2 * Math.PI)
+      ctx.fill()
+      
+      // Highlight effect
+      const gradient = ctx.createRadialGradient(x - size/3, y - size/3, 0, x, y, size)
+      gradient.addColorStop(0, 'rgba(255, 255, 255, 0.6)')
+      gradient.addColorStop(1, 'transparent')
+      ctx.fillStyle = gradient
+      ctx.fill()
+      
+      // Atom label
+      ctx.fillStyle = 'white'
+      ctx.font = '12px Arial'
+      ctx.textAlign = 'center'
+      ctx.fillText(atom.element, x, y + 4)
+    })
+  }
+
+  const drawQuantumOrbitals = (ctx: CanvasRenderingContext2D, molecule: Molecule) => {
+    // Draw quantum orbital visualization
+    const time = animationFrame * 0.05
+    
+    // HOMO orbital
+    for (let i = 0; i < 100; i++) {
+      const angle = (i / 100) * 2 * Math.PI
+      const radius = 80 + Math.sin(time + i * 0.1) * 20
+      const x = Math.cos(angle) * radius
+      const y = Math.sin(angle) * radius * 0.7
+      const intensity = Math.sin(time + i * 0.2) * 0.5 + 0.5
+      
+      ctx.fillStyle = `rgba(59, 130, 246, ${intensity * 0.8})`
+      ctx.beginPath()
+      ctx.arc(x, y, 3, 0, 2 * Math.PI)
+      ctx.fill()
+    }
+    
+    // LUMO orbital
+    for (let i = 0; i < 80; i++) {
+      const angle = (i / 80) * 2 * Math.PI + Math.PI
+      const radius = 60 + Math.cos(time + i * 0.15) * 15
+      const x = Math.cos(angle) * radius
+      const y = Math.sin(angle) * radius * 0.8
+      const intensity = Math.cos(time + i * 0.25) * 0.5 + 0.5
+      
+      ctx.fillStyle = `rgba(239, 68, 68, ${intensity * 0.8})`
+      ctx.beginPath()
+      ctx.arc(x, y, 2, 0, 2 * Math.PI)
+      ctx.fill()
+    }
+    
+    // Electron density clouds
+    ctx.fillStyle = 'rgba(139, 92, 246, 0.3)'
+    ctx.beginPath()
+    ctx.arc(0, 0, 100, 0, 2 * Math.PI)
+    ctx.fill()
+    
+    // Energy levels
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)'
+    ctx.lineWidth = 2
+    for (let i = 0; i < 5; i++) {
+      const y = -100 + i * 40
+      ctx.beginPath()
+      ctx.moveTo(-120, y)
+      ctx.lineTo(120, y)
+      ctx.stroke()
+      
+      ctx.fillStyle = 'white'
+      ctx.font = '12px Arial'
+      ctx.textAlign = 'left'
+      ctx.fillText(`E${i}`, -140, y + 4)
+    }
+  }
+
+  const drawEnergyLandscape = (ctx: CanvasRenderingContext2D, molecule: Molecule) => {
+    // Draw energy landscape
+    const gridSize = 20
+    const scale = 200
+    
+    for (let x = -gridSize; x <= gridSize; x++) {
+      for (let y = -gridSize; y <= gridSize; y++) {
+        const energy = calculateEnergyAtPoint(x / gridSize, y / gridSize, molecule)
+        const intensity = Math.max(0, Math.min(1, (energy + 5) / 10))
+        
+        const pixelX = x * scale / gridSize
+        const pixelY = y * scale / gridSize
+        
+        ctx.fillStyle = `rgba(${255 * (1 - intensity)}, ${255 * intensity}, 100, 0.6)`
+        ctx.fillRect(pixelX - 2, pixelY - 2, 4, 4)
+      }
+    }
+    
+    // Draw minimum energy path
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)'
+    ctx.lineWidth = 3
+    ctx.beginPath()
+    for (let i = 0; i <= 100; i++) {
+      const t = i / 100
+      const x = Math.cos(t * 2 * Math.PI) * 50
+      const y = Math.sin(t * 2 * Math.PI) * 30
+      if (i === 0) ctx.moveTo(x, y)
+      else ctx.lineTo(x, y)
+    }
+    ctx.stroke()
+  }
+
+  const draw2DMolecularStructure = (ctx: CanvasRenderingContext2D, molecule: Molecule) => {
+    // Simplified 2D structure
+    const atoms = generateAtomPositions(molecule, true)
+    const bonds = generateBonds(atoms)
+
+    // Draw bonds
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)'
+    ctx.lineWidth = 2
+    bonds.forEach(bond => {
+      const atom1 = atoms[bond.atom1]
+      const atom2 = atoms[bond.atom2]
+      
+      ctx.beginPath()
+      ctx.moveTo(atom1.x, atom1.y)
+      ctx.lineTo(atom2.x, atom2.y)
+      ctx.stroke()
+    })
+
+    // Draw atoms
+    atoms.forEach(atom => {
+      ctx.fillStyle = getAtomColor(atom.element)
+      ctx.beginPath()
+      ctx.arc(atom.x, atom.y, atom.radius, 0, 2 * Math.PI)
+      ctx.fill()
+      
+      ctx.fillStyle = 'white'
+      ctx.font = '10px Arial'
+      ctx.textAlign = 'center'
+      ctx.fillText(atom.element, atom.x, atom.y + 3)
+    })
+  }
+
+  const generateAtomPositions = (molecule: Molecule, is2D = false) => {
+    // Generate atom positions based on SMILES (simplified)
+    const atoms = []
+    const elements = ['C', 'N', 'O', 'S', 'Cl', 'F']
+    const numAtoms = Math.min(20, molecule.formula.length / 2)
+    
+    for (let i = 0; i < numAtoms; i++) {
+      const angle = (i / numAtoms) * 2 * Math.PI
+      const radius = 50 + Math.random() * 30
+      const x = Math.cos(angle) * radius
+      const y = Math.sin(angle) * radius
+      const z = is2D ? 0 : (Math.random() - 0.5) * 40
+      
+      atoms.push({
+        id: i,
+        element: elements[Math.floor(Math.random() * elements.length)],
+        x, y, z,
+        radius: 8 + Math.random() * 4
+      })
+    }
+    
+    return atoms
+  }
+
+  const generateBonds = (atoms: any[]) => {
+    const bonds = []
+    for (let i = 0; i < atoms.length - 1; i++) {
+      if (Math.random() > 0.3) {
+        bonds.push({ atom1: i, atom2: i + 1, type: 'single' })
+      }
+    }
+    return bonds
+  }
+
+  const getAtomColor = (element: string) => {
+    const colors = {
+      'C': '#404040',
+      'N': '#3050F8',
+      'O': '#FF0D0D',
+      'S': '#FFFF30',
+      'Cl': '#1FF01F',
+      'F': '#90E050'
+    }
+    return colors[element as keyof typeof colors] || '#CCCCCC'
+  }
+
+  const calculateEnergyAtPoint = (x: number, y: number, molecule: Molecule) => {
+    return molecule.vqeEnergy + Math.sin(x * 3) * Math.cos(y * 3) * 0.5
+  }
+
+  useEffect(() => {
+    draw3DMolecule()
+  }, [selectedMol, viewMode, animationFrame, rotationX, rotationY, zoom])
+
+  const filteredMolecules = currentMolecules
+    .filter(mol => 
+      mol.score >= filterCriteria.minScore &&
+      mol.molecularWeight <= filterCriteria.maxMW &&
+      mol.logP <= filterCriteria.maxLogP &&
+      mol.lambda >= filterCriteria.minLambda &&
+      (searchTerm === '' || mol.name.toLowerCase().includes(searchTerm.toLowerCase()))
+    )
+    .sort((a, b) => {
+      switch (sortBy) {
+        case 'score': return b.score - a.score
+        case 'lambda': return b.lambda - a.lambda
+        case 'mw': return a.molecularWeight - b.molecularWeight
+        case 'novelty': return b.novelty - a.novelty
+        default: return 0
+      }
+    })
+
+  return (
+    <div className="bg-gradient-to-br from-gray-950 via-black to-gray-900 rounded-2xl p-6 border-2 border-gray-800/50">
+      <div className="flex items-center justify-between mb-6">
+        <div>
+          <h2 className="text-2xl font-bold text-white flex items-center gap-2">
+            <Atom className="text-purple-400" size={24} />
+            Reaction Pathway Processor
+          </h2>
+          <p className="text-gray-300 text-sm">
+            Interactive 3D molecular analysis with quantum insights
+          </p>
+        </div>
+        
+        <div className="flex items-center space-x-2">
+          <button
+            onClick={() => setIsAnimating(!isAnimating)}
+            className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${
+              isAnimating ? 'bg-green-500 text-white' : 'bg-gray-600 text-gray-300'
+            }`}
+          >
+            {isAnimating ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+          </button>
+          <button
+            onClick={() => setShowComparison(!showComparison)}
+            className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${
+              showComparison ? 'bg-blue-500 text-white' : 'bg-gray-600 text-gray-300'
+            }`}
+          >
+            <BarChart3 className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
+        {/* Molecule List */}
+        <div className="space-y-4">
+          {/* Search and Filter */}
+          <div className="bg-gray-950/80 rounded-xl p-4 border border-gray-700/50">
+            <div className="flex items-center gap-2 mb-3">
+              <Search className="text-gray-400" size={16} />
+              <input
+                type="text"
+                placeholder="Search molecules..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="flex-1 bg-gray-900 text-white text-sm px-3 py-1 rounded border border-gray-700 focus:border-blue-400"
+              />
+            </div>
+            
+            <div className="space-y-2">
+              <div>
+                <label className="text-xs text-gray-400">Sort by:</label>
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as any)}
+                  className="w-full bg-gray-900 text-white text-xs px-2 py-1 rounded border border-gray-700"
+                >
+                  <option value="score">Score</option>
+                  <option value="lambda">Lambda (λ)</option>
+                  <option value="mw">Molecular Weight</option>
+                  <option value="novelty">Novelty</option>
+                </select>
+              </div>
+              
+              <div>
+                <label className="text-xs text-gray-400">Min Score: {filterCriteria.minScore}</label>
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.1"
+                  value={filterCriteria.minScore}
+                  onChange={(e) => setFilterCriteria(prev => ({ ...prev, minScore: parseFloat(e.target.value) }))}
+                  className="w-full"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Molecule List */}
+          <div className="bg-black/50 rounded-xl p-4 border border-gray-600 max-h-96 overflow-y-auto">
+            <h3 className="text-sm font-bold text-white mb-3">Molecules ({filteredMolecules.length})</h3>
+            <div className="space-y-2">
+              {filteredMolecules.map((molecule) => (
+                <div
+                  key={molecule.id}
+                  className={`p-3 rounded-lg cursor-pointer transition-all ${
+                    selectedMolecule === molecule.id 
+                      ? 'bg-blue-500/30 border border-blue-400' 
+                      : 'bg-gray-800/50 hover:bg-gray-700/50'
+                  }`}
+                  onClick={() => onMoleculeSelect?.(molecule.id)}
+                >
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-white text-sm font-medium">{molecule.name}</span>
+                    <div className="flex items-center gap-1">
+                      {molecule.score >= 0.8 && <Star className="text-yellow-400" size={12} />}
+                      {molecule.lambda >= 0.8 && <CheckCircle className="text-green-400" size={12} />}
+                    </div>
+                  </div>
+                  
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div>
+                      <span className="text-gray-400">Score:</span>
+                      <span className="text-white ml-1">{molecule.score.toFixed(2)}</span>
+                    </div>
+                    <div>
+                      <span className="text-gray-400">λ:</span>
+                      <span className="text-white ml-1">{molecule.lambda.toFixed(2)}</span>
+                    </div>
+                    <div>
+                      <span className="text-gray-400">MW:</span>
+                      <span className="text-white ml-1">{molecule.molecularWeight.toFixed(0)}</span>
+                    </div>
+                    <div>
+                      <span className="text-gray-400">LogP:</span>
+                      <span className="text-white ml-1">{molecule.logP.toFixed(1)}</span>
+                    </div>
+                  </div>
+                  
+                  <div className="mt-2">
+                    <div className="w-full bg-gray-700 rounded-full h-1">
+                      <div
+                        className="h-1 rounded-full bg-gradient-to-r from-red-500 via-yellow-500 to-green-500"
+                        style={{ width: `${molecule.score * 100}%` }}
+                      />
+                    </div>
+                  </div>
+                  
+                  {/* Test on Twin Button */}
+                  <div className="mt-3">
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        onTestOnTwin?.(molecule)
+                      }}
+                      className="w-full bg-gradient-to-r from-purple-500 to-pink-500 hover:from-purple-600 hover:to-pink-600 text-white text-xs py-2 px-3 rounded-lg transition-all flex items-center justify-center gap-2"
+                    >
+                      <Heart size={12} />
+                      Test on Twin
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* 3D Visualization */}
+        <div className="lg:col-span-2">
+          <div className="bg-black/50 rounded-xl border border-gray-600 overflow-hidden">
+            {/* View Mode Controls */}
+            <div className="p-4 border-b border-gray-600">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center space-x-2">
+                  {['2d', '3d', 'quantum', 'energy'].map((mode) => (
+                    <button
+                      key={mode}
+                      onClick={() => setViewMode(mode as any)}
+                      className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${
+                        viewMode === mode ? 'bg-purple-500 text-white' : 'bg-gray-600 text-gray-300 hover:bg-gray-500'
+                      }`}
+                    >
+                      {mode.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+                
+                <div className="flex items-center space-x-2">
+                  <button
+                    onClick={() => setZoom(prev => Math.min(prev + 0.1, 2))}
+                    className="bg-gray-600 hover:bg-gray-500 text-white p-1 rounded"
+                  >
+                    <ZoomIn className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={() => setZoom(prev => Math.max(prev - 0.1, 0.5))}
+                    className="bg-gray-600 hover:bg-gray-500 text-white p-1 rounded"
+                  >
+                    <ZoomOut className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={() => {
+                      setRotationX(0)
+                      setRotationY(0)
+                      setZoom(1)
+                    }}
+                    className="bg-gray-600 hover:bg-gray-500 text-white p-1 rounded"
+                  >
+                    <RotateCw className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Canvas */}
+            <div className="relative">
+              <canvas
+                ref={canvasRef}
+                width={600}
+                height={400}
+                className="w-full h-[400px] cursor-grab active:cursor-grabbing"
+                onMouseDown={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect()
+                  const startX = e.clientX - rect.left
+                  const startY = e.clientY - rect.top
+                  
+                  const handleMouseMove = (e: MouseEvent) => {
+                    const deltaX = (e.clientX - rect.left) - startX
+                    const deltaY = (e.clientY - rect.top) - startY
+                    setRotationY(prev => prev + deltaX * 0.5)
+                    setRotationX(prev => prev + deltaY * 0.5)
+                  }
+                  
+                  const handleMouseUp = () => {
+                    document.removeEventListener('mousemove', handleMouseMove)
+                    document.removeEventListener('mouseup', handleMouseUp)
+                  }
+                  
+                  document.addEventListener('mousemove', handleMouseMove)
+                  document.addEventListener('mouseup', handleMouseUp)
+                }}
+              />
+              
+              {/* Molecule Info Overlay */}
+              {selectedMol && (
+                <div className="absolute top-4 left-4 bg-black/80 rounded-lg p-3 border border-gray-500">
+                  <h4 className="text-white font-bold text-sm">{selectedMol.name}</h4>
+                  <p className="text-gray-300 text-xs">{selectedMol.formula}</p>
+                  <p className="text-gray-400 text-xs mt-1">MW: {selectedMol.molecularWeight.toFixed(1)}</p>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Properties Panel */}
+        <div className="space-y-4">
+          {selectedMol && (
+            <>
+              {/* Tabs */}
+              <div className="bg-black/50 rounded-xl border border-gray-600">
+                <div className="flex border-b border-gray-600">
+                  {[
+                    { id: 'overview', label: 'Overview', icon: Eye },
+                    { id: 'properties', label: 'Properties', icon: Beaker },
+                    { id: 'quantum', label: 'Quantum', icon: Atom },
+                    { id: 'ai', label: 'AI', icon: Brain }
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      onClick={() => setSelectedTab(tab.id as any)}
+                      className={`flex-1 p-3 text-xs font-bold transition-all ${
+                        selectedTab === tab.id 
+                          ? 'bg-blue-500/30 text-blue-400 border-b-2 border-blue-400' 
+                          : 'text-gray-400 hover:text-white'
+                      }`}
+                    >
+                      <tab.icon className="w-4 h-4 mx-auto mb-1" />
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="p-4">
+                  {selectedTab === 'overview' && (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-2 gap-2 text-xs">
+                        <div className="bg-gray-800/50 rounded p-2">
+                          <div className="text-gray-400">Score</div>
+                          <div className="text-white font-bold text-lg">{selectedMol.score.toFixed(3)}</div>
+                        </div>
+                        <div className="bg-gray-800/50 rounded p-2">
+                          <div className="text-gray-400">Lambda (λ)</div>
+                          <div className="text-white font-bold text-lg">{selectedMol.lambda.toFixed(3)}</div>
+                        </div>
+                        <div className="bg-gray-800/50 rounded p-2">
+                          <div className="text-gray-400">VQE Energy</div>
+                          <div className="text-white font-bold">{selectedMol.vqeEnergy.toFixed(2)} eV</div>
+                        </div>
+                        <div className="bg-gray-800/50 rounded p-2">
+                          <div className="text-gray-400">Novelty</div>
+                          <div className="text-white font-bold">{(selectedMol.novelty * 100).toFixed(0)}%</div>
+                        </div>
+                      </div>
+                      
+                      <div>
+                        <div className="text-gray-400 text-xs mb-2">Target Affinity</div>
+                        <div className="w-full bg-gray-700 rounded-full h-2">
+                          <div
+                            className="h-2 rounded-full bg-green-500"
+                            style={{ width: `${selectedMol.targetAffinity * 100}%` }}
+                          />
+                        </div>
+                        <div className="text-white text-xs mt-1">{(selectedMol.targetAffinity * 100).toFixed(1)}%</div>
+                      </div>
+                    </div>
+                  )}
+
+                  {selectedTab === 'properties' && (
+                    <div className="space-y-3">
+                      <div className="space-y-2 text-xs">
+                        <div className="flex justify-between">
+                          <span className="text-gray-400">Molecular Weight:</span>
+                          <span className="text-white">{selectedMol.molecularWeight.toFixed(1)} Da</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-gray-400">LogP:</span>
+                          <span className="text-white">{selectedMol.logP.toFixed(2)}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-gray-400">HBD:</span>
+                          <span className="text-white">{selectedMol.hbd}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-gray-400">HBA:</span>
+                          <span className="text-white">{selectedMol.hba}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-gray-400">TPSA:</span>
+                          <span className="text-white">{selectedMol.tpsa.toFixed(1)} Ų</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-gray-400">Rotatable Bonds:</span>
+                          <span className="text-white">{selectedMol.rotBonds}</span>
+                        </div>
+                      </div>
+                      
+                      <div className="space-y-2">
+                        {Object.entries(selectedMol.properties).map(([key, value]) => (
+                          <div key={key}>
+                            <div className="flex justify-between text-xs mb-1">
+                              <span className="text-gray-400 capitalize">{key}:</span>
+                              <span className="text-white">{(value * 100).toFixed(0)}%</span>
+                            </div>
+                            <div className="w-full bg-gray-700 rounded-full h-1">
+                              <div
+                                className="h-1 rounded-full bg-blue-500"
+                                style={{ width: `${value * 100}%` }}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {selectedTab === 'quantum' && (
+                    <div className="space-y-3">
+                      <div className="space-y-2 text-xs">
+                        <div className="flex justify-between">
+                          <span className="text-gray-400">Orbital Energy:</span>
+                          <span className="text-white">{selectedMol.quantumMetrics.orbitalEnergy.toFixed(2)} eV</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-gray-400">Electron Density:</span>
+                          <span className="text-white">{selectedMol.quantumMetrics.electronDensity.toFixed(3)}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-gray-400">Dipole Moment:</span>
+                          <span className="text-white">{selectedMol.quantumMetrics.dipolarMoment.toFixed(2)} D</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-gray-400">Polarizability:</span>
+                          <span className="text-white">{selectedMol.quantumMetrics.polarizability.toFixed(1)} ų</span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {selectedTab === 'ai' && (
+                    <div className="space-y-3">
+                      {Object.entries(selectedMol.aiPredictions).map(([key, value]) => (
+                        <div key={key}>
+                          <div className="flex justify-between text-xs mb-1">
+                            <span className="text-gray-400 capitalize">{key}:</span>
+                            <span className="text-white">{(value * 100).toFixed(0)}%</span>
+                          </div>
+                          <div className="w-full bg-gray-700 rounded-full h-2">
+                            <div
+                              className={`h-2 rounded-full ${
+                                value >= 0.8 ? 'bg-green-500' :
+                                value >= 0.6 ? 'bg-yellow-500' : 'bg-red-500'
+                              }`}
+                              style={{ width: `${value * 100}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}

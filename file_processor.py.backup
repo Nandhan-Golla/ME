@@ -1,0 +1,391 @@
+import os
+import json
+import pandas as pd
+from typing import Dict, List, Any, Optional
+from datetime import datetime
+import PyPDF2
+from docx import Document
+from PIL import Image
+import asyncio
+
+from .gemini_service import GeminiService
+
+class FileProcessor:
+    def __init__(self):
+        self.supported_types = {
+            'application/pdf': self._process_pdf,
+            'application/msword': self._process_doc,
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document': self._process_docx,
+            'text/plain': self._process_text,
+            'text/csv': self._process_csv,
+            'application/json': self._process_json,
+            'image/jpeg': self._process_image,
+            'image/png': self._process_image
+        }
+        self.gemini_service = GeminiService()
+
+    async def process_files(self, files: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """Process uploaded files and extract data"""
+        results = {
+            "lab_data": [],
+            "clinical_notes": [],
+            "images": [],
+            "metadata": {
+                "total_files": len(files),
+                "processed_files": 0,
+                "failed_files": 0,
+                "processing_errors": []
+            }
+        }
+
+        for file_info in files:
+            try:
+                print(f"Processing file: {file_info['originalname']}")
+                
+                processor = self.supported_types.get(file_info['mimetype'])
+                if not processor:
+                    raise Exception(f"Unsupported file type: {file_info['mimetype']}")
+
+                extracted_data = await processor(file_info)
+                
+                # Classify and store the extracted data
+                await self._classify_and_store(extracted_data, file_info, results)
+                
+                results["metadata"]["processed_files"] += 1
+            except Exception as error:
+                print(f"Error processing file {file_info['originalname']}: {error}")
+                results["metadata"]["failed_files"] += 1
+                results["metadata"]["processing_errors"].append({
+                    "filename": file_info['originalname'],
+                    "error": str(error)
+                })
+
+        return results
+
+    async def _process_pdf(self, file_info: Dict[str, Any]) -> Dict[str, Any]:
+        """Process PDF file"""
+        try:
+            with open(file_info['path'], 'rb') as file:
+                pdf_reader = PyPDF2.PdfReader(file)
+                text = ""
+                
+                for page in pdf_reader.pages:
+                    text += page.extract_text() + "\n"
+                
+                return {
+                    "type": "pdf",
+                    "filename": file_info['originalname'],
+                    "text": text,
+                    "pages": len(pdf_reader.pages),
+                    "metadata": {}
+                }
+        except Exception as error:
+            raise Exception(f"PDF processing failed: {str(error)}")
+
+    async def _process_doc(self, file_info: Dict[str, Any]) -> Dict[str, Any]:
+        """Process DOC file (basic support)"""
+        # Note: python-docx doesn't support .doc files, only .docx
+        # For .doc files, you might need python-docx2txt or other libraries
+        raise Exception("DOC files not fully supported. Please convert to DOCX format.")
+
+    async def _process_docx(self, file_info: Dict[str, Any]) -> Dict[str, Any]:
+        """Process DOCX file"""
+        try:
+            doc = Document(file_info['path'])
+            text = ""
+            
+            for paragraph in doc.paragraphs:
+                text += paragraph.text + "\n"
+            
+            return {
+                "type": "docx",
+                "filename": file_info['originalname'],
+                "text": text,
+                "paragraphs": len(doc.paragraphs)
+            }
+        except Exception as error:
+            raise Exception(f"DOCX processing failed: {str(error)}")
+
+    async def _process_text(self, file_info: Dict[str, Any]) -> Dict[str, Any]:
+        """Process text file"""
+        try:
+            with open(file_info['path'], 'r', encoding='utf-8') as file:
+                text = file.read()
+            
+            return {
+                "type": "text",
+                "filename": file_info['originalname'],
+                "text": text
+            }
+        except Exception as error:
+            raise Exception(f"Text processing failed: {str(error)}")
+
+    async def _process_csv(self, file_info: Dict[str, Any]) -> Dict[str, Any]:
+        """Process CSV file"""
+        try:
+            df = pd.read_csv(file_info['path'])
+            
+            return {
+                "type": "csv",
+                "filename": file_info['originalname'],
+                "headers": df.columns.tolist(),
+                "data": df.to_dict('records'),
+                "rows": len(df)
+            }
+        except Exception as error:
+            raise Exception(f"CSV processing failed: {str(error)}")
+
+    async def _process_json(self, file_info: Dict[str, Any]) -> Dict[str, Any]:
+        """Process JSON file"""
+        try:
+            with open(file_info['path'], 'r', encoding='utf-8') as file:
+                data = json.load(file)
+            
+            return {
+                "type": "json",
+                "filename": file_info['originalname'],
+                "data": data
+            }
+        except Exception as error:
+            raise Exception(f"JSON processing failed: {str(error)}")
+
+    async def _process_image(self, file_info: Dict[str, Any]) -> Dict[str, Any]:
+        """Process image file"""
+        try:
+            # For images, store metadata and path for potential OCR processing
+            file_stats = os.stat(file_info['path'])
+            
+            # Basic image info
+            try:
+                with Image.open(file_info['path']) as img:
+                    width, height = img.size
+                    format_info = img.format
+            except Exception:
+                width, height, format_info = None, None, None
+            
+            return {
+                "type": "image",
+                "filename": file_info['originalname'],
+                "path": file_info['path'],
+                "size": file_stats.st_size,
+                "mimetype": file_info['mimetype'],
+                "dimensions": {"width": width, "height": height} if width and height else None,
+                "format": format_info,
+                "text": None  # Placeholder for OCR text extraction
+            }
+        except Exception as error:
+            raise Exception(f"Image processing failed: {str(error)}")
+
+    async def _classify_and_store(self, extracted_data: Dict[str, Any], file_info: Dict[str, Any], results: Dict[str, Any]):
+        """Classify extracted data and store appropriately using direct file upload when possible"""
+        try:
+            # For supported file types, use direct Gemini file upload
+            file_ext = os.path.splitext(file_info['originalname'])[1].lower()
+            supported_direct_upload = ['.pdf', '.docx', '.txt', '.jpg', '.jpeg', '.png']
+            
+            if file_ext in supported_direct_upload and os.path.exists(file_info['path']):
+                # Use direct file upload to Gemini
+                try:
+                    lab_values = await self.gemini_service.extract_lab_values_from_file(
+                        file_info['path'], 
+                        file_info['originalname']
+                    )
+                    
+                    if lab_values.get("labs") and len(lab_values["labs"]) > 0:
+                        results["lab_data"].append({
+                            "source_file": file_info['originalname'],
+                            "extraction_method": "gemini_direct_upload",
+                            **lab_values
+                        })
+                    
+                    # Also extract comprehensive patient data using direct upload
+                    patient_data = await self.gemini_service.extract_patient_data_from_file(
+                        file_info['path'],
+                        file_info['originalname']
+                    )
+                    
+                    if patient_data and patient_data.get('metadata', {}).get('confidence', 0) > 0.1:
+                        results["clinical_notes"].append({
+                            "source_file": file_info['originalname'],
+                            "content": "Processed via direct file upload",
+                            "type": "direct_upload",
+                            "patient_data": patient_data,
+                            "extracted_at": datetime.now().isoformat()
+                        })
+                    
+                    return  # Successfully processed with direct upload
+                    
+                except Exception as upload_error:
+                    print(f"Direct upload failed for {file_info['originalname']}: {upload_error}")
+                    # Fall back to text-based processing
+            
+            # Fallback to text-based processing
+            if extracted_data.get("text"):
+                # Extract lab values using text-based Gemini service
+                lab_values = await self._extract_lab_values_from_text(
+                    extracted_data["text"], 
+                    file_info['originalname']
+                )
+                
+                if lab_values.get("labs") and len(lab_values["labs"]) > 0:
+                    results["lab_data"].append({
+                        "source_file": file_info['originalname'],
+                        "extraction_method": "gemini_text_extraction",
+                        **lab_values
+                    })
+                
+                # Store as clinical notes if it contains medical content
+                if self._contains_medical_content(extracted_data["text"]):
+                    results["clinical_notes"].append({
+                        "source_file": file_info['originalname'],
+                        "content": extracted_data["text"],
+                        "type": extracted_data["type"],
+                        "extracted_at": datetime.now().isoformat()
+                    })
+            
+            elif extracted_data.get("data") and extracted_data["type"] == "csv":
+                # Process CSV data for lab values
+                csv_lab_data = self._extract_labs_from_csv(extracted_data)
+                if csv_lab_data:
+                    results["lab_data"].append({
+                        "source_file": file_info['originalname'],
+                        "extraction_method": "csv_parser",
+                        "labs": csv_lab_data,
+                        "metadata": {
+                            "source": file_info['originalname'],
+                            "rows": extracted_data["rows"],
+                            "headers": extracted_data["headers"]
+                        }
+                    })
+            
+            elif extracted_data["type"] == "image":
+                results["images"].append(extracted_data)
+        
+        except Exception as error:
+            print(f"Classification error: {error}")
+            # Store as unclassified data
+            results["clinical_notes"].append({
+                "source_file": file_info['originalname'],
+                "content": extracted_data.get("text", "Binary/unprocessed content"),
+                "type": "unclassified",
+                "error": str(error),
+                "extracted_at": datetime.now().isoformat()
+            })
+
+    async def _extract_lab_values_from_text(self, text: str, filename: str) -> Dict[str, Any]:
+        """Extract lab values from text using Gemini service"""
+        try:
+            # Create a simplified prompt for lab extraction
+            prompt = f"""Extract lab values from the following clinical data:
+
+Filename: {filename}
+Content: {text}
+
+Extract and standardize lab measurements. Return JSON with format:
+{{
+  "labs": [
+    {{
+      "code": "LOINC_CODE_if_known",
+      "name": "Test Name",
+      "value": numeric_value,
+      "unit": "unit",
+      "ref_range": "reference_range",
+      "confidence": 0.0_to_1.0
+    }}
+  ],
+  "metadata": {{
+    "patient_id": "if_available",
+    "date": "if_available",
+    "source": "filename"
+  }}
+}}"""
+
+            # Use Gemini service to extract lab values
+            if hasattr(self.gemini_service, 'model') and self.gemini_service.model:
+                response = self.gemini_service.model.generate_content(prompt)
+                text_response = response.text
+                
+                try:
+                    return json.loads(text_response)
+                except json.JSONDecodeError:
+                    return {
+                        "labs": [],
+                        "metadata": {"source": filename, "error": "Parse error"},
+                        "confidence": 0.1
+                    }
+            else:
+                return {
+                    "labs": [],
+                    "metadata": {"source": filename, "error": "Gemini API not available"},
+                    "confidence": 0.1
+                }
+        except Exception as error:
+            print(f"Lab extraction error: {error}")
+            return {
+                "labs": [],
+                "metadata": {"source": filename, "error": str(error)},
+                "confidence": 0.1
+            }
+
+    def _contains_medical_content(self, text: str) -> bool:
+        """Check if text contains medical content"""
+        medical_keywords = [
+            'patient', 'diagnosis', 'treatment', 'medication', 'symptoms',
+            'blood', 'urine', 'glucose', 'cholesterol', 'hemoglobin',
+            'white blood cell', 'red blood cell', 'platelet', 'creatinine',
+            'bilirubin', 'albumin', 'protein', 'enzyme', 'hormone',
+            'mg/dl', 'mmol/l', 'g/dl', 'iu/l', 'ng/ml', 'pg/ml',
+            'normal', 'abnormal', 'elevated', 'decreased', 'reference range'
+        ]
+        
+        lower_text = text.lower()
+        return any(keyword in lower_text for keyword in medical_keywords)
+
+    def _extract_labs_from_csv(self, csv_data: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """Extract lab values from CSV data"""
+        labs = []
+        
+        try:
+            # Common CSV formats for lab data
+            possible_test_columns = ['test', 'test_name', 'parameter', 'analyte']
+            possible_value_columns = ['value', 'result', 'measurement']
+            possible_unit_columns = ['unit', 'units', 'uom']
+            possible_range_columns = ['reference', 'ref_range', 'normal_range']
+            
+            headers = [h.lower() for h in csv_data["headers"]]
+            
+            test_col = next((col for col in possible_test_columns if col in headers), None)
+            value_col = next((col for col in possible_value_columns if col in headers), None)
+            unit_col = next((col for col in possible_unit_columns if col in headers), None)
+            range_col = next((col for col in possible_range_columns if col in headers), None)
+            
+            if test_col and value_col:
+                for row in csv_data["data"]:
+                    test_name = row.get(test_col)
+                    try:
+                        value = float(row.get(value_col, 0))
+                    except (ValueError, TypeError):
+                        continue
+                    
+                    if test_name and not pd.isna(value):
+                        labs.append({
+                            "name": test_name,
+                            "value": value,
+                            "unit": row.get(unit_col, "") if unit_col else "",
+                            "ref_range": row.get(range_col, "") if range_col else "",
+                            "confidence": 0.9  # High confidence for structured CSV data
+                        })
+        
+        except Exception as error:
+            print(f"CSV lab extraction error: {error}")
+        
+        return labs
+
+    async def cleanup_files(self, files: List[Dict[str, Any]]):
+        """Cleanup uploaded files after processing"""
+        for file_info in files:
+            try:
+                if os.path.exists(file_info['path']):
+                    os.unlink(file_info['path'])
+            except Exception as error:
+                print(f"Error cleaning up file {file_info['path']}: {error}")
