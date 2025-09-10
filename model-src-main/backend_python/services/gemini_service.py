@@ -1,4 +1,5 @@
 import google.generativeai as genai
+from google.generativeai import types
 import json
 import os
 import time
@@ -26,6 +27,22 @@ class GeminiService:
         You analyze clinical lab reports, fetch protein structures from AlphaFold DB, propose small-molecule candidates, and explain every decision. 
         You never provide medical advice. Always show confidence and uncertainty. When unsure, say so. 
         Keep a complete audit trail. This is strictly for research purposes and not a medical device or clinical tool."""
+        
+        self.limts =[
+    {
+        'category': 'HARM_CATEGORY_DANGEROUS_CONTENT',
+        'threshold': 'BLOCK_LOW_AND_ABOVE'
+    },
+    {
+        'category': 'HARM_CATEGORY_HATE_SPEECH',
+        'threshold': 'BLOCK_ONLY_HIGH'
+    },
+    {
+        'category': 'HARM_CATEGORY_HARASSMENT',
+        'threshold': 'BLOCK_NONE'
+    }
+]
+
 
     async def generate_synopsis(self, lab_data: Dict[str, Any]) -> Dict[str, Any]:
         """Generate research synopsis from lab data"""
@@ -47,7 +64,7 @@ Format as JSON with fields: summary, conditions, targets, confidence, limitation
             if not self.api_key:
                 return self._get_fallback_synopsis()
 
-            response = self.model.generate_content(prompt)
+            response = self.model.generate_content(prompt, safety_settings=self.limts)
             text = response.text
             
             try:
